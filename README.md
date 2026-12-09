@@ -1,6 +1,8 @@
 # VeriMig — verification-gated LLM migration from Sybase ASE to SQL Server
 
-VeriMig is a research artifact for the paper *"VeriMig: A Verification-Gated Agentic LLM Framework for Sybase ASE to SQL Server Migration"* (Kampili & Manda).
+VeriMig is the research artifact for the paper *"VeriMig: A Verification-Gated LLM Framework for Sybase ASE to SQL Server Migration"* by Prasad Manda, Sharath Chandra Kampili, and Pramod Begur Nagaraj, accepted at the 2026 International Conference on Artificial Intelligence Centric Systems, Services, and Applications (AISSA), IEEE. Preprint: [arXiv:2612.04670](https://arxiv.org/abs/2612.04670).
+
+Release `v1.1-camera-ready` matches the results in the paper.
 
 It translates SAP ASE (Sybase) T-SQL to SQL Server using **local LLMs**. Each translation is graded by four gates:
 
@@ -8,7 +10,7 @@ It translates SAP ASE (Sybase) T-SQL to SQL Server using **local LLMs**. Each tr
 |---|---|---|
 | G1 deploy | The candidate deploys in a fresh SQL Server 2022 database | yes (error text) |
 | G2 residual lint | No ASE-only constructs remain (`verimig/taxonomy.py`) | yes (findings) |
-| G3 differential | Candidate and reviewed reference translation return identical result sets, errors, and messages | **no** — oracle is kept out of the loop |
+| G3 differential | Candidate and reviewed reference translation agree on result sets, return codes, errors, messages, transaction state, and final table contents | **no** — oracle is kept out of the loop |
 | G4 reconcile | Row count vs. aggregate checksum vs. per-row SHA-256 on migrated data | n/a (separate study) |
 
 The paper builds on Manda (2026), *Database Modernization – Sybase to SQL Server Migration* (IJMRSET 9(2), DOI 10.15680/IJMRSET.2026.0902049), and cites it as prior work. No text, tables, or figures from that article are reused. That article is © IJMRSET, and IEEE requires original work.
@@ -17,9 +19,9 @@ The paper builds on Manda (2026), *Database Modernization – Sybase to SQL Serv
 
 ## 1. Step-by-step on your Mac
 
-**a. Unzip and open a terminal in the folder**
+**a. Clone the repository**
 ```bash
-cd ~/Downloads && unzip verimig.zip && cd verimig
+git clone https://github.com/sharath568/verimig && cd verimig
 ```
 
 **b. Install the tools (one time)**
@@ -75,33 +77,31 @@ open paper/main.pdf                 # tables, figures and abstract numbers are f
 | Ollama very slow / swapping | close other apps; the 32B q8 model needs ~35 GB of free memory |
 | Want SSMA as a baseline | export each object to `results/imported/ssma/<case_id>.sql` (Windows), set `imported_tools: [ssma]` |
 
-## 2. What "good data" means here
+## 2. Corpus and statistics
 
-The numbers are only as good as the corpus and the run hygiene:
-- **Corpus:** 46 cases across 15 categories (11 silent, 5 controls). Calls exercise boundary inputs
-  where relevant (NULLs, empty strings, missing keys, month-end dates). 11 cases are marked `review: true`. Both
-  authors must confirm their ASE behaviour (see §4).
-- **Held-out set:** after you freeze `verimig/taxonomy.py`, write 10–20 new cases with `split: heldout`.
-  `analyze.py` writes a separate `results/summary_heldout.csv`. This answers the reviewer question
-  "did you tune the checklist to your own test set?"
-- **Repetitions and stats:** 3 seeds per configuration, 95% Wilson intervals, and an exact McNemar test
-  on paired runs (plain vs. agentic).
+- **Corpus:** 46 development cases across 15 categories (11 silent, 5 controls) and 6 held-out
+  multi-trap procedures written after the checklist in `verimig/taxonomy.py` was frozen. Calls exercise
+  boundary inputs (NULLs, empty strings, missing keys, month-end dates). `analyze.py` writes held-out
+  results to `results/summary_heldout.csv`.
+- **References:** 14 cases depend on ASE-specific semantics that were checked against the ASE manuals,
+  not executed on an ASE server (see §4 and the paper's threats to validity).
+- **Repetitions and stats:** 3 seeds per configuration; 95% bootstrap intervals over cases and exact
+  McNemar tests on per-case majority outcomes, as reported in the paper.
 - **Provenance:** every run logs the candidate SQL, gate results, and model digests
-  (`results/run_meta_*.json`). Keep these files; they are your evidence if a reviewer asks.
+  (`results/runs.jsonl`, `results/run_meta_*.json`).
 
 ## 3. How the numbers reach the paper
 
-`paper/` contains **no hand-typed results** (see `paper/HOW_TO_EDIT.md` for the file layout). Every figure in the abstract and results section is a macro (e.g. `\AgenticEquiv`) that defaults to a red **[TBD]**. `scripts/analyze.py` overwrites these macros in `paper/tables/macros.tex` from your runs. Blue `[Note: …]` markers are author to-dos and must all be removed before submission.
+`paper/` contains **no hand-typed results** (see `paper/HOW_TO_EDIT.md` for the file layout). Every figure in the abstract and results section is a macro (e.g. `\AgenticEquiv`) that `scripts/analyze.py` writes to `paper/tables/macros.tex` from the run logs, so the paper's numbers can be regenerated from `results/`.
 
-## 4. Validating the corpus (do this before reporting anything)
+## 4. ASE semantics in the references
 
-`corpus/cases.yaml` is a **pilot** corpus. Both authors should go through each case:
+No live ASE server was available. The cases marked `review: true` in `corpus/cases.yaml` depend on
+ASE-specific semantics; each was checked against the ASE reference manual page linked in the case.
+Running the corpus on a specified ASE version with documented server settings is the main open
+validation step. If you have an ASE 16 instance (x86 only), results from it are welcome as an issue.
 
-1. Confirm the ASE behaviour. The 12 cases marked `review: true` depend on ASE-specific semantics: C02, C06, C09, C10, C19, C26, C27, C28, C30, C32, C33, and C34. Run them on a real ASE 16 instance if you have access; SAP ASE has no ARM build, so this means an x86 VM or a work machine. Otherwise, cite the specific section of the ASE reference manual.
-2. Confirm the golden translation is the behaviour you would sign off on in a real migration.
-3. **Keep growing the corpus.** 46 cases is respectable for a 6-page paper; 60–100 is stronger. Add anonymised patterns from procedures you have both migrated. Write a set of **held-out cases after freezing `taxonomy.py`**, so that trap-aware prompting is not evaluated only on cases its checklist was written from (see Threats to Validity).
-
-Case format is documented at the top of `cases.yaml`. Use `observability: silent` for traps that compile but change behaviour; these are the paper's central point.
+Case format is documented at the top of `cases.yaml`. Use `observability: silent` for traps that compile but change behaviour.
 
 ## 4b. Correcting a reference after a run
 
@@ -117,24 +117,30 @@ translations with no LLM calls (a backup of the run log is made first):
 ```
 run_all.sh                   one-command runner (CONFIG=config.quick.yaml for the quick profile)
 config.yaml / config.quick.yaml   full and quick experiment profiles
-corpus/cases.yaml            46 trap cases + golden translations
+corpus/cases.yaml            46 development cases + 6 held-out procedures, with reference translations
 verimig/taxonomy.py          trap categories, 18 G2 lint rules, trap checklist for prompts
 verimig/gates.py             G1–G3
 verimig/reconcile.py         G4 detectors
-verimig/converters/          rules baseline, Ollama LLM, agentic repair loop, SSMA import
+verimig/converters/          rules baseline, Ollama LLM, repair loop, SSMA import
 verimig/sqlutil.py           scratch databases, batch splitting, outcome capture
 scripts/                     check_env, run_experiment, reconcile_experiment, analyze
 paper/                       IEEEtran LaTeX: main.tex + sections/*.tex + refs.bib (see paper/HOW_TO_EDIT.md)
 tests/                       offline tests
 ```
 
-## 6. Pre-submission checklist
+## 6. Citation
 
-- [ ] Both authors agree on author order, affiliations, and emails (fill in the `\note{email}`)
-- [ ] Corpus reviewed (§4); held-out cases added
-- [ ] Full runs complete; `make analyze && make paper`; no red [TBD] or blue [Note] left
-- [ ] Results paragraphs rewritten to match what the data actually shows
-- [ ] Every `refs.bib` entry verified against the publisher page (authors, pages, DOI)
-- [ ] Repo public (GitHub) + Zenodo DOI in "Artifact Availability"
-- [ ] Page limit and template rules of the target conference checked; IEEE PDF eXpress if required
-- [ ] Self-run a similarity check if available; IEEE runs CrossCheck/iThenticate on submission
+```bibtex
+@inproceedings{manda2026verimig,
+  author    = {Prasad Manda and Sharath Chandra Kampili and Pramod Begur Nagaraj},
+  title     = {{VeriMig}: A Verification-Gated {LLM} Framework for {Sybase ASE} to {SQL Server} Migration},
+  booktitle = {2026 International Conference on Artificial Intelligence Centric Systems, Services, and Applications (AISSA)},
+  publisher = {IEEE},
+  year      = {2026},
+  note      = {arXiv:2612.04670}
+}
+```
+
+## 7. License
+
+Code is released under the MIT License (see `LICENSE`). The paper text in `paper/` is the authors' accepted manuscript; © 2026 IEEE.
